@@ -112,6 +112,8 @@ import { isChannelMonitorEnabled, getMaxMonitorsPerUser } from "@/lib/channel-mo
 // 🛠️ Admin Panel (BARU!) — import terpisah, tidak mengubah import di atas. Lihat src/lib/admin-telegram.ts
 import { registerAdminGuard, registerAdminCommands, guardJobQuota } from "@/lib/admin-telegram";
 import { reportError } from "@/lib/admin-notify";
+// 🛡️ Anti-Bot Downloader, Cookie Rotator & Auto-Retry (BARU!) — /cookies, /retry, diagnosis error + tombol Coba Lagi.
+import { registerAntiBotCommands, reportDiagnosedError, ANTIBOT_HELP } from "@/lib/antibot-telegram";
 
 const token = process.env.TELEGRAM_BOT_TOKEN || "placeholder_token_for_build";
 export const bot = new Bot(token);
@@ -140,7 +142,7 @@ bot.command("start", async (ctx) => {
 });
 
 bot.command("help", async (ctx) => {
-  await ctx.reply(messages.help + DRIVE_HELP + MONITOR_HELP + AUTOCOMMENT_HELP + SOURCE_GUARD_HELP + CLAIM_MONITOR_HELP + COST_HELP + CLIP_FEATURES_HELP, { parse_mode: "Markdown" });
+  await ctx.reply(messages.help + DRIVE_HELP + MONITOR_HELP + AUTOCOMMENT_HELP + SOURCE_GUARD_HELP + CLAIM_MONITOR_HELP + COST_HELP + CLIP_FEATURES_HELP + ANTIBOT_HELP, { parse_mode: "Markdown" });
 });
 
 bot.command("connect", async (ctx) => {
@@ -417,6 +419,8 @@ registerSourceGuardCommands(bot); // 🛡️ /sourceguard & /whitelist (BARU!)
 registerClaimMonitorCommands(bot); // 🚨 /claims & /blacklist + tombol Hapus/Private/Abaikan (BARU!)
 registerCostCommands(bot); // 💰 /cost — biaya AI per job & per user + batas harian (BARU!)
 registerClipFeatureCommands(bot); // 🎯 /boundary /loop · ✂️ /smartcut · 🔎 /seo · 📚 /playlist · 📝 /description (BARU!)
+// 🛡️ /cookies (upload & cek cookie YouTube, admin) + /retry <job_id> (BARU!) — wajib sebelum handler "message:text" link video.
+registerAntiBotCommands(bot, { runJob: (ctx, jobId) => processJobWithUpdates(ctx, jobId, true) });
 registerAdminCommands(bot); // 🛠️ /admin & /broadcast — khusus ADMIN_TELEGRAM_IDS (BARU!)
 
 // 🧹 Duplicate/Repetitive Clip Filter (BARU!) — info read-only, konfigurasi
@@ -1529,22 +1533,13 @@ async function processJobWithUpdates(
         });
       }, 30000);
     } else if (job.status === "error") {
-      const safeErrorMsg = (job.errorMessage || "Terjadi kesalahan tidak diketahui").replace(
-        /[_*[\]()~`>#+\-=|{}.!]/g,
-        " "
-      );
-      await tracker.finishError(safeErrorMsg, {
-        reply_markup: new InlineKeyboard().text("🔄 Coba Lagi", `retry_job_${jobId}`),
-      });
+      // 🛡️ Anti-Bot (BARU!) — diagnosis penyebab error + tombol 🔄 Coba Lagi
+      await reportDiagnosedError(ctx, chatId, jobId, job.errorMessage || "Terjadi kesalahan tidak diketahui", tracker);
     }
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : String(err);
-    const safeErrorMsg = errorMsg.replace(/[_*[\]()~`>#+\-=|{}.!]/g, " ");
-    await tracker
-      .finishError(safeErrorMsg, {
-        reply_markup: new InlineKeyboard().text("🔄 Coba Lagi", `retry_job_${jobId}`),
-      })
-      .catch(() => {});
+    // 🛡️ Anti-Bot (BARU!) — diagnosis penyebab error + tombol 🔄 Coba Lagi
+    await reportDiagnosedError(ctx, chatId, jobId, errorMsg, tracker).catch(() => {});
   }
 }
 

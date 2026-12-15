@@ -717,3 +717,43 @@ MIT License — Bebas digunakan dan dimodifikasi.
 
 Made with ❤️ using Next.js, Grammy.js, FFmpeg & OpenAI.
 | SUBTITLE\_ENABLED / SUBTITLE\_STYLE / SUBTITLE\_FONT\_SIZE / SUBTITLE\_COLOR / SUBTITLE\_HIGHLIGHT\_COLOR / SUBTITLE\_POSITION / SUBTITLE\_MAX\_WORDS\_PER\_LINE / SUBTITLE\_ANIMATION | ⚪ | Caption burn-in (lihat bagian Subtitle di bawah) |     |         |                     |
+
+
+---
+
+## 🛡️ Anti-Bot Downloader, Cookie Rotator & Auto-Retry (BARU!)
+
+Mengatasi job ❌ Error akibat IP datacenter Railway diblokir YouTube (`Sign in to confirm you're not a bot` / `HTTP 403`).
+
+**Alur download** (`src/lib/antibot-downloader.ts`):
+`yt-dlp` → `yt-dlp + cookies` (diputar antar set cookie) → `Cobalt API` → `Piped API` → `Invidious API`.
+Kalau semua gagal karena masalah sementara, seluruh rantai diulang otomatis (maks `JOB_MAX_RETRIES`) dengan jeda exponential backoff (30s → 60s → 120s). Error permanen (private, members-only, video dihapus, live) langsung berhenti tanpa retry.
+
+**Cookie dari Telegram** (khusus admin = `ADMIN_TELEGRAM_IDS`) — tanpa redeploy:
+- Kirim file `cookies.txt` (Netscape / JSON ekspor ekstensi) ke bot, atau tempel isinya, atau `/cookies add nama=nilai; nama2=nilai2`.
+- Cookie disimpan di **database** (tabel `antibot_cookies`, dibuat otomatis) sehingga tetap ada setelah redeploy, dan disalin ke `./cookies.txt` saat boot agar modul lama (Auto-Monitor, Source Guard, Transform) ikut memakainya.
+- `/cookies` → panel status tiap slot + tombol Tes Kesehatan / Upload / Hapus. `/cookies test`, `/cookies remove <nomor>`, `/cookies clear`.
+
+**Diagnosis error di Telegram**: Age-Restricted, Members-Only, Private, Video dihapus, Live, Geo-block, Bot-check/IP diblokir, Cookie kedaluwarsa, FFmpeg OOM, Disk penuh, Jaringan — disertai penyebab, solusi, dan tombol **🔄 Coba Lagi**. Ubah teks/pola di `DIAGNOSES` pada `src/lib/antibot-config.ts`.
+
+**`/retry`** → daftar job error + tombol; `/retry <job_id>` (boleh 8 huruf pertama ID) mengulang job.
+
+### Railway Variables (semua opsional)
+```env
+ANTIBOT_ENABLED=true                     # false = kembali ke downloader lama
+YTDLP_COOKIES_ENABLED=true
+YTDLP_FALLBACK_COBALT_URL=https://api.cobalt.tools   # kosong = Cobalt dilewati (disarankan instance sendiri / API key)
+YTDLP_FALLBACK_COBALT_API_KEY=           # opsional → "Authorization: Api-Key ..."
+YTDLP_FALLBACK_PIPED_URL=https://pipedapi.kavin.rocks
+YTDLP_FALLBACK_INVIDIOUS_URL=https://inv.nadeko.net,https://yewtu.be
+YTDLP_FALLBACK_ORDER=ytdlp,ytdlp_cookies,cobalt,piped,invidious
+YTDLP_PROXY=                             # proxy residential = solusi paling ampuh
+JOB_MAX_RETRIES=3
+JOB_RETRY_DELAY_SECONDS=30
+JOB_RETRY_BACKOFF=2
+YTDLP_COOKIES_COOLDOWN_MINUTES=30        # istirahat cookie yang kena bot-check
+YTDLP_COOKIES_MAX_SLOTS=5
+```
+Daftar lengkap + penjelasan: komentar di bagian atas `src/lib/antibot-config.ts`. Status juga tampil di dashboard (section 🛡️ Anti-Bot) dan `GET /api/antibot/status`.
+
+> ⚠️ Jangan commit `cookies.txt` berisi sesi login asli ke repo publik. Gunakan `/cookies` di Telegram (tersimpan di database) dan kosongkan `cookies.txt` di repo.

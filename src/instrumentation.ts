@@ -27,6 +27,11 @@ export async function register() {
     const { startClaimMonitorWorker } = await import("@/lib/claim-monitor-worker");
     startClaimMonitorWorker();
 
+    // 🛡️ Anti-Bot (BARU!) — pulihkan cookie YouTube unggahan admin (tersimpan di database)
+    // ke ./cookies.txt setelah redeploy Railway. Tidak melakukan apa-apa kalau belum ada cookie.
+    const { restoreAntiBotCookies } = await import("@/lib/antibot-cookies");
+    void restoreAntiBotCookies();
+
     // 🛠️ Admin Panel (BARU!) — error tak tertangani dikirim ke admin Telegram
     // (ADMIN_TELEGRAM_IDS) + dicatat di log. Catatan: dengan listener
     // unhandledRejection, proses tidak lagi crash karena promise yang lupa di-catch.

@@ -60,6 +60,7 @@ import CostTrackerSection from "@/components/CostTrackerSection"; // 💰 Cost T
 import ClipBoundarySection from "@/components/ClipBoundarySection"; // 🎯 Boundary Cerdas + Loop Ending (BARU!)
 import SmartCutSection from "@/components/SmartCutSection"; // ✂️ Smart Cut: hapus jeda & filler (BARU!)
 import SeoPlaylistSection from "@/components/SeoPlaylistSection"; // 🔎 SEO Optimizer + 📚 Auto-Playlist + 📝 template deskripsi (BARU!)
+import AntiBotSection from "@/components/AntiBotSection"; // 🛡️ Anti-Bot Downloader + Cookie Rotator + Auto-Retry (BARU!)
 // 📡 Auto-Monitor Channel/Playlist (BARU!) — import terpisah, tidak mengubah import di atas.
 import { getChannelMonitorStats } from "@/lib/channel-monitor";
 import {
@@ -1291,6 +1292,9 @@ export default async function HomePage() {
 
         {/* 🔎 SEO OPTIMIZER + 📚 AUTO-PLAYLIST + 📝 TEMPLATE DESKRIPSI (FITUR BARU!) — lihat src/components/SeoPlaylistSection.tsx */}
         <SeoPlaylistSection />
+
+        {/* 🛡️ ANTI-BOT DOWNLOADER + COOKIE ROTATOR + AUTO-RETRY (FITUR BARU!) — lihat src/components/AntiBotSection.tsx */}
+        <AntiBotSection />
 
         {/* ══════════════════════════════════════════════════════════
             PIPELINE FLOW

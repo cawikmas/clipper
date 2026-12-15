@@ -173,14 +173,22 @@ async function processClipsOnlyInner(
 
     let downloadResult: { filePath: string; title: string; duration: number };
     try {
-      downloadResult = await downloadVideo(job.sourceUrl, jobId, async (progress) => {
-        if (progress % 20 === 0) {
-          await update("downloading", `⬇️ Mengunduh video... ${progress.toFixed(0)}%`, {
-            step: "downloading",
-            percent: progress,
-          });
+      downloadResult = await downloadVideo(
+        job.sourceUrl,
+        jobId,
+        async (progress) => {
+          if (progress % 20 === 0) {
+            await update("downloading", `⬇️ Mengunduh video... ${progress.toFixed(0)}%`, {
+              step: "downloading",
+              percent: progress,
+            });
+          }
+        },
+        // 🛡️ Anti-Bot (BARU!) — kabar fallback / retry otomatis ke progress Telegram
+        async (notice) => {
+          await update("downloading", notice, { step: "downloading" });
         }
-      });
+      );
     } catch (err) {
       throw new Error(`Gagal mengunduh: ${err instanceof Error ? err.message : String(err)}`);
     }

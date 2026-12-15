@@ -38,6 +38,10 @@ import { getGroqWhisperModel } from "@/lib/ai-provider";
 import { applySmartCut, getRealClipWords } from "@/lib/smartcut";
 import { getSmartCutWhisperPrompt, needsWordTimestamps } from "@/lib/smartcut-config";
 import { applyLoopEnding } from "@/lib/clip-boundary";
+// 🛡️ Anti-Bot Downloader + Cookie Rotator + Auto-Retry (BARU!) — import terpisah.
+// Matikan dengan ANTIBOT_ENABLED=false (kembali ke downloader lama di bawah). Lihat src/lib/antibot-config.ts.
+import { isAntiBotEnabled } from "@/lib/antibot-config";
+import { downloadWithFallback } from "@/lib/antibot-downloader";
 
 const execAsync = promisify(exec);
 
@@ -64,8 +68,16 @@ export function detectPlatform(url: string): string {
 export async function downloadVideo(
   url: string,
   jobId: string,
-  onProgress?: (pct: number) => Promise<void>
+  onProgress?: (pct: number) => Promise<void>,
+  onNotice?: (message: string) => Promise<void> // 🛡️ Anti-Bot: info fallback/retry untuk progress Telegram (opsional)
 ): Promise<{ filePath: string; title: string; duration: number }> {
+  // 🛡️ Anti-Bot Downloader (BARU!) — yt-dlp → yt-dlp+cookies (rotasi) → Cobalt/Piped/Invidious,
+  // retry otomatis dengan exponential backoff. Kode lama di bawah tetap dipakai kalau ANTIBOT_ENABLED=false.
+  if (isAntiBotEnabled()) {
+    const r = await downloadWithFallback(url, jobId, onProgress, onNotice);
+    return { filePath: r.filePath, title: r.title, duration: r.duration };
+  }
+
   ensureDir(TMP_DIR);
   const outputTemplate = path.join(TMP_DIR, `${jobId}.%(ext)s`);
   const cmd = [

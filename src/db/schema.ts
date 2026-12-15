@@ -621,3 +621,44 @@ export const clipPlaylists = pgTable(
   },
   (t) => [primaryKey({ columns: [t.telegramUserId, t.playlistKey] })]
 );
+
+// =====================================================================
+// 🛡️ ANTI-BOT DOWNLOADER, COOKIE ROTATOR & AUTO-RETRY (BARU!)
+// =====================================================================
+// Dua tabel tambahan — TIDAK mengubah tabel/kolom lain, dashboard lama aman.
+// Kedua tabel juga dibuat otomatis saat runtime (CREATE TABLE IF NOT EXISTS,
+// lihat src/lib/antibot-cookies.ts → ensureAntiBotTables) jadi di Railway
+// tidak wajib menjalankan `drizzle-kit push`.
+// Konfigurasi & cara mengubah: src/lib/antibot-config.ts
+
+/** Set cookie YouTube yang diunggah admin via Telegram (/cookies) — dirotasi saat download. */
+export const antibotCookies = pgTable("antibot_cookies", {
+  id: serial("id").primaryKey(),
+  label: text("label").notNull(),
+  content: text("content").notNull(), // format Netscape cookies.txt (sudah dinormalisasi)
+  source: text("source").notNull().default("telegram"),
+  uploadedBy: text("uploaded_by"),
+  cookieCount: integer("cookie_count").notNull().default(0),
+  authExpiresAt: timestamp("auth_expires_at"), // kedaluwarsa tercepat dari cookie login utama
+  status: text("status").notNull().default("unknown"), // unknown | ok | blocked | expired
+  successCount: integer("success_count").notNull().default(0),
+  failCount: integer("fail_count").notNull().default(0),
+  lastUsedAt: timestamp("last_used_at"),
+  lastCheckedAt: timestamp("last_checked_at"),
+  lastError: text("last_error"),
+  cooldownUntil: timestamp("cooldown_until"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+/** Riwayat tiap percobaan download (per strategi) — untuk statistik dashboard & diagnosis. */
+export const downloadAttempts = pgTable("download_attempts", {
+  id: serial("id").primaryKey(),
+  jobId: text("job_id").notNull(),
+  round: integer("round").notNull().default(0), // 0 = percobaan awal, 1..N = retry
+  strategy: text("strategy").notNull(),
+  ok: boolean("ok").notNull(),
+  reasonCode: text("reason_code"),
+  message: text("message"),
+  durationMs: integer("duration_ms"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
