@@ -108,7 +108,7 @@ export async function downloadVideo(
   let title = "Video";
   let duration = 0;
   try {
-    const { stdout } = await execAsync(infoCmd, { timeout: 30000 });
+    const { stdout } = await execAsync(infoCmd, { timeout: 180000 });
     const info = JSON.parse(stdout.trim().split("\n")[0]);
     title = info.title || "Video";
     duration = info.duration || 0;
@@ -145,7 +145,7 @@ export async function transcribeAudio(
   ensureDir(TMP_DIR);
   const audioPath = videoPath.replace(/\.[^.]+$/, "_audio.mp3");
   const extractCmd = `ffmpeg -y -i "${videoPath}" -vn -ar 16000 -ac 1 -b:a 32k "${audioPath}"`;
-  await execAsync(extractCmd, { timeout: 60000 });
+  await execAsync(extractCmd, { timeout: 180000 });
 
   try {
     const openaiKey = process.env.OPENAI_API_KEY;
@@ -242,23 +242,27 @@ async function transcribeWithOpenAI(
   return attachWordsToSegments(data.segments || [], wantWords ? data.words : undefined);
 }
 
-async function transcribeWithGroq(
-  audioPath: string,
+const GROQ_CHUNK_SECONDS = 600; // Potong per 10 menit agar aman dari 413 Payload Too Large
+
+async function transcribeSingleGroqChunk(
+  chunkPath: string,
   language: string,
-  apiKey: string
-): Promise<TranscriptSegmentWithWords[]> {
-  // 💬 Subtitle + ✂️ Smart Cut + 🎯 Snap Kalimat (BARU!) — semuanya butuh timestamp per kata.
-  const wantWords = needsWordTimestamps(getSubtitleConfig().enabled);
-  const whisperPrompt = getSmartCutWhisperPrompt(language);
+  apiKey: string,
+  wantWords: boolean,
+  whisperPrompt: string | undefined,
+  groqWhisperModel: string
+): Promise<{
+  segments: TranscriptSegmentWithWords[];
+  duration: number;
+}> {
   const FormData = (await import("form-data")).default;
   const axios = (await import("axios")).default;
   const form = new FormData();
-  form.append("file", fs.createReadStream(audioPath), { filename: "audio.mp3" });
-  const groqWhisperModel = getGroqWhisperModel(); // env GROQ_WHISPER_MODEL (default whisper-large-v3)
+  form.append("file", fs.createReadStream(chunkPath), { filename: "audio.mp3" });
   form.append("model", groqWhisperModel);
   form.append("language", language);
   form.append("response_format", "verbose_json");
-  if (whisperPrompt) form.append("prompt", whisperPrompt); // ✂️ Smart Cut (BARU!)
+  if (whisperPrompt) form.append("prompt", whisperPrompt);
   if (wantWords) {
     form.append("timestamp_granularities[]", "segment");
     form.append("timestamp_granularities[]", "word");
@@ -272,16 +276,117 @@ async function transcribeWithGroq(
       timeout: 120000,
     }
   );
-  const segments = response.data?.segments || [];
-  // 💰 Cost Tracker — Whisper ditagih per durasi audio (Groq: minimal 10 detik/request)
+  const rawSegments = response.data?.segments || [];
   const reportedDuration = Number(response.data?.duration);
+  const actualDuration =
+    reportedDuration > 0 ? reportedDuration : await getAudioSeconds(chunkPath);
+
   await recordAiUsage({
     provider: "groq",
     model: groqWhisperModel,
     feature: "transcribe",
-    audioSeconds: reportedDuration > 0 ? reportedDuration : await getAudioSeconds(audioPath),
+    audioSeconds: actualDuration,
   });
-  return attachWordsToSegments(segments, wantWords ? response.data?.words : undefined);
+
+  const segments = attachWordsToSegments(
+    rawSegments,
+    wantWords ? response.data?.words : undefined
+  );
+  return { segments, duration: actualDuration };
+}
+
+async function transcribeWithGroq(
+  audioPath: string,
+  language: string,
+  apiKey: string
+): Promise<TranscriptSegmentWithWords[]> {
+  const wantWords = needsWordTimestamps(getSubtitleConfig().enabled);
+  const whisperPrompt = getSmartCutWhisperPrompt(language);
+  const groqWhisperModel = getGroqWhisperModel(); // env GROQ_WHISPER_MODEL (default whisper-large-v3)
+
+  const totalDuration = await getAudioSeconds(audioPath);
+
+  // Audio <= 10 menit: kirim langsung seperti biasa
+  if (totalDuration <= GROQ_CHUNK_SECONDS) {
+    const { segments } = await transcribeSingleGroqChunk(
+      audioPath,
+      language,
+      apiKey,
+      wantWords,
+      whisperPrompt,
+      groqWhisperModel
+    );
+    return segments;
+  }
+
+  // Audio > 10 menit: pecah menjadi beberapa file MP3 per 10 menit
+  const chunkPrefix = audioPath.replace(/\.mp3$/i, "_chunk_");
+  const chunkPattern = `${chunkPrefix}%03d.mp3`;
+  const splitCmd = `ffmpeg -y -i "${audioPath}" -f segment -segment_time ${GROQ_CHUNK_SECONDS} -c copy "${chunkPattern}"`;
+  await execAsync(splitCmd, { timeout: 120000 });
+
+  const dir = path.dirname(audioPath);
+  const basePrefix = path.basename(chunkPrefix);
+  const chunkFiles = fs
+    .readdirSync(dir)
+    .filter((f) => f.startsWith(basePrefix) && f.endsWith(".mp3"))
+    .sort()
+    .map((f) => path.join(dir, f));
+
+  const allSegments: TranscriptSegmentWithWords[] = [];
+  let timeOffset = 0;
+
+  try {
+    for (let i = 0; i < chunkFiles.length; i++) {
+      const chunkFile = chunkFiles[i];
+      try {
+        const { segments, duration } = await transcribeSingleGroqChunk(
+          chunkFile,
+          language,
+          apiKey,
+          wantWords,
+          whisperPrompt,
+          groqWhisperModel
+        );
+
+        // Geser timestamp sesuai posisi potongan
+        for (const seg of segments) {
+          allSegments.push({
+            start: seg.start + timeOffset,
+            end: seg.end + timeOffset,
+            text: seg.text,
+            ...(seg.words
+              ? {
+                  words: seg.words.map((w) => ({
+                    start: w.start + timeOffset,
+                    end: w.end + timeOffset,
+                    text: w.text,
+                  })),
+                }
+              : {}),
+          });
+        }
+        timeOffset += duration;
+      } catch (err) {
+        // Jika potongan pertama sudah gagal, lempar error; jika sudah dapat sebagian, lanjut pakai yang ada
+        if (allSegments.length === 0) throw err;
+        console.warn(
+          `[transcribe] Chunk ${i + 1}/${chunkFiles.length} gagal (kemungkinan batas kuota Groq), lanjut pakai ${allSegments.length} segmen yang sudah didapat.`
+        );
+        break;
+      }
+    }
+  } finally {
+    for (const f of chunkFiles) {
+      try {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  return allSegments;
 }
 
 // =====================================================================

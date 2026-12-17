@@ -58,13 +58,17 @@ export async function analyzeVideoForClips(
   // (env var) atau tanpa arahan khusus. Lihat src/lib/niche-prompt.ts.
   nichePrompt?: string | null
 ): Promise<Omit<ClipResult, "filePath" | "thumbnailPath" | "youtubeVideoId" | "youtubeUrl">[]> {
+  if (!input.transcript || input.transcript.length === 0) {
+    console.warn("[ai-analyzer] Transkrip kosong — memakai analisis fallback.");
+    return fallbackAnalysis(input, maxClips, minDuration, maxDuration, targetDuration);
+  }
+
   const openai = getOpenAIClient();
   const transcriptText = input.transcript
     .map((seg) => `[${formatTime(seg.start)}-${formatTime(seg.end)}] ${seg.text}`)
     .join("\n");
 
   const nicheInstruction = buildNicheInstruction(nichePrompt);
-
   // 🪝 AI Hook Overlay (BARU!) — instruksi hook ditambahkan ke prompt yang sama
   // (tanpa panggilan AI tambahan). Kosong kalau HOOK_ENABLED=false, sehingga
   // prompt persis seperti sebelumnya.
