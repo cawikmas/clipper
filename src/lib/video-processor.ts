@@ -86,7 +86,7 @@ export async function downloadVideo(
       "--merge-output-format", "mp4",
       "-f", '"bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]/best[ext=mp4]/best"',
       "--cookies", "cookies.txt",
-      "--extractor-args", '"youtube:player_client=web_safari,web_embedded,-tv_downgraded"',
+      "--extractor-args", '"youtube:player_client=default,-web_safari,-web_embedded"',
       "--progress",
       "--newline",
       "-o", `"${outputTemplate}"`,
