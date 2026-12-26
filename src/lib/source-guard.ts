@@ -234,7 +234,7 @@ export async function fetchSourceMetadata(url: string): Promise<SourceMeta> {
     const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
     // Pesan hak cipta tidak perlu dicoba ulang — itu sendiri sudah jawabannya.
     if (COPYRIGHT_ERROR_PATTERN.test(firstMsg)) throw firstErr;
-    info = await runYtDlpInfo(url, ["--extractor-args", "youtube:player_client=web_safari,web_embedded,-tv_downgraded"]);
+    info = await runYtDlpInfo(url, ["--extractor-args", "youtube:player_client=default,-web_safari,-web_embedded"]);
   }
 
   return {
